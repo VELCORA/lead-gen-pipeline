@@ -1,0 +1,317 @@
+{
+  "name": "Velcora AI — Lead Generation & Auto Follow-up Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-capture",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Lead Form Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "lead-capture-webhook"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"gpt-4o-mini\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are a lead scoring AI. Analyze the lead and return a JSON object with: score (0-100), tier (HOT/WARM/COLD), reason (1 sentence). HOT = score 80-100 (high intent, budget, decision maker). WARM = score 50-79 (interested but needs nurturing). COLD = score 0-49 (low intent, no budget, wrong fit).\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Score this lead:\\nName: {{ $json.name }}\\nEmail: {{ $json.email }}\\nCompany: {{ $json.company }}\\nMessage: {{ $json.message }}\\nPhone: {{ $json.phone }}\"\n    }\n  ],\n  \"temperature\": 0.3,\n  \"response_format\": { \"type\": \"json_object\" }\n}",
+        "options": {}
+      },
+      "id": "ai-score-lead",
+      "name": "AI Score Lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [480, 300],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "openai-api-key",
+          "name": "OpenAI API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $input.first().json.body;\nconst aiResult = JSON.parse($input.first().json.choices[0].message.content);\n\nreturn [{\n  json: {\n    name: lead.name,\n    email: lead.email,\n    company: lead.company || 'N/A',\n    phone: lead.phone || 'N/A',\n    message: lead.message || 'No message',\n    score: aiResult.score,\n    tier: aiResult.tier,\n    reason: aiResult.reason,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "parse-lead-data",
+      "name": "Parse Lead Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  { "leftValue": "={{ $json.tier }}", "rightValue": "HOT", "operator": { "type": "string", "operation": "equals" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  { "leftValue": "={{ $json.tier }}", "rightValue": "WARM", "operator": { "type": "string", "operation": "equals" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  { "leftValue": "={{ $json.tier }}", "rightValue": "COLD", "operator": { "type": "string", "operation": "equals" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true
+            }
+          ]
+        },
+        "fallbackOutput": "extra"
+      },
+      "id": "route-by-tier",
+      "name": "Route by Tier",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [960, 300]
+    },
+    {
+      "parameters": {
+        "channel": "#hot-leads",
+        "text": "🔥 *NEW HOT LEAD*\n\n*Name:* {{ $json.name }}\n*Email:* {{ $json.email }}\n*Company:* {{ $json.company }}\n*Score:* {{ $json.score }}/100\n*Reason:* {{ $json.reason }}\n*Message:* {{ $json.message }}\n\n👉 Book a call: https://calendly.com/velcora-ai",
+        "otherOptions": {}
+      },
+      "id": "slack-hot-alert",
+      "name": "Slack Hot Lead Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1240, 160],
+      "credentials": {
+        "slackApi": {
+          "id": "slack-bot-token",
+          "name": "Slack Bot Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "hello@velcora.ai",
+        "toEmail": "={{ $json.email }}",
+        "subject": "{{ $json.name }}, let's build something great together",
+        "emailType": "html",
+        "html": "<div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;\"><p>Hi {{ $json.name }},</p><p>Thanks for reaching out. I looked at your inquiry and I think there's a real opportunity to help {{ $json.company }} save significant time with AI automation.</p><p>We've helped similar businesses automate their workflows, and I'd love to explore how we can do the same for you.</p><p>Would you be open to a 15-minute call this week?</p><p><a href=\"https://calendly.com/velcora-ai\" style=\"background-color: #06B6D4; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px;\">Book a Free Audit</a></p><p>Best,<br>Velcora AI Team</p></div>",
+        "options": {}
+      },
+      "id": "gmail-hot-welcome",
+      "name": "Gmail Hot Welcome",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1240, 280],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-oauth2",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "hello@velcora.ai",
+        "toEmail": "={{ $json.email }}",
+        "subject": "Quick question about {{ $json.company }}'s workflow",
+        "emailType": "html",
+        "html": "<div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;\"><p>Hi {{ $json.name }},</p><p>I noticed you're interested in AI automation for {{ $json.company }}. I put together a quick breakdown of how businesses like yours typically save 10-20 hours per week with the right workflows.</p><p>Would it be helpful if I shared a 2-minute walkthrough?</p><p>Best,<br>Velcora AI Team</p></div>",
+        "options": {}
+      },
+      "id": "gmail-warm-followup1",
+      "name": "Gmail Warm Follow-up 1",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1240, 440],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-oauth2",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 2,
+        "unit": "days"
+      },
+      "id": "wait-2-days",
+      "name": "Wait 2 Days",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1480, 440]
+    },
+    {
+      "parameters": {
+        "fromEmail": "hello@velcora.ai",
+        "toEmail": "={{ $json.email }}",
+        "subject": "Re: Quick question about {{ $json.company }}'s workflow",
+        "emailType": "html",
+        "html": "<div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;\"><p>Hi {{ $json.name }},</p><p>Just following up on my previous email. I know things get busy.</p><p>If you're still exploring AI automation options, I'd love to share how we helped a similar company reduce manual work by 90% in under a week.</p><p>No pressure — just thought it might be useful.</p><p><a href=\"https://calendly.com/velcora-ai\" style=\"background-color: #06B6D4; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px;\">Book a Free Audit</a></p><p>Best,<br>Velcora AI Team</p></div>",
+        "options": {}
+      },
+      "id": "gmail-warm-followup2",
+      "name": "Gmail Warm Follow-up 2",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1720, 440],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-oauth2",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "hello@velcora.ai",
+        "toEmail": "={{ $json.email }}",
+        "subject": "Free AI automation guide for {{ $json.company }}",
+        "emailType": "html",
+        "html": "<div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;\"><p>Hi {{ $json.name }},</p><p>I wanted to share something useful regardless of whether we work together.</p><p>We put together a free guide on the 5 automations every growing business should implement in 2026. It covers lead capture, email triage, CRM sync, and more.</p><p><a href=\"https://velcora.ai/guides\" style=\"color: #06B6D4;\">Download the free guide →</a></p><p>If you ever need help implementing any of these, we're here.</p><p>Best,<br>Velcora AI Team</p></div>",
+        "options": {}
+      },
+      "id": "gmail-cold-value",
+      "name": "Gmail Cold Value Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1240, 620],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-oauth2",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "mode": "list", "value": "YOUR_GOOGLE_SHEET_ID" },
+        "sheetName": { "__rl": true, "mode": "list", "value": "Leads" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Name": "={{ $json.name }}",
+            "Email": "={{ $json.email }}",
+            "Company": "={{ $json.company }}",
+            "Phone": "={{ $json.phone }}",
+            "Score": "={{ $json.score }}",
+            "Tier": "={{ $json.tier }}",
+            "Reason": "={{ $json.reason }}",
+            "Message": "={{ $json.message }}",
+            "Timestamp": "={{ $json.timestamp }}",
+            "Status": "New"
+          }
+        },
+        "options": {}
+      },
+      "id": "sheets-log-lead",
+      "name": "Google Sheets Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [720, 520],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"status\": \"success\", \"message\": \"Lead received and processing\"}"
+      },
+      "id": "respond-success",
+      "name": "Respond Success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [720, 680]
+    },
+    {
+      "parameters": {
+        "content": "## Velcora AI — Lead Generation Pipeline\n\n**Workflow:** Lead Form → AI Scoring → Tier Routing → Auto Follow-up\n\n- HOT leads: Slack alert + welcome email\n- WARM leads: 3-email nurture sequence\n- COLD leads: Single value email\n- All leads: Logged to Google Sheets CRM",
+        "width": 380,
+        "height": 260
+      },
+      "id": "sticky-note",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [200, 80]
+    }
+  ],
+  "connections": {
+    "Lead Form Webhook": {
+      "main": [
+        [{ "node": "AI Score Lead", "type": "main", "index": 0 }]
+      ]
+    },
+    "AI Score Lead": {
+      "main": [
+        [{ "node": "Parse Lead Data", "type": "main", "index": 0 }]
+      ]
+    },
+    "Parse Lead Data": {
+      "main": [
+        [
+          { "node": "Route by Tier", "type": "main", "index": 0 },
+          { "node": "Google Sheets Log", "type": "main", "index": 0 },
+          { "node": "Respond Success", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Route by Tier": {
+      "main": [
+        [{ "node": "Slack Hot Lead Alert", "type": "main", "index": 0 }],
+        [{ "node": "Gmail Warm Follow-up 1", "type": "main", "index": 0 }],
+        [{ "node": "Gmail Cold Value Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Slack Hot Lead Alert": {
+      "main": [
+        [{ "node": "Gmail Hot Welcome", "type": "main", "index": 0 }]
+      ]
+    },
+    "Gmail Warm Follow-up 1": {
+      "main": [
+        [{ "node": "Wait 2 Days", "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait 2 Days": {
+      "main": [
+        [{ "node": "Gmail Warm Follow-up 2", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    { "name": "lead-generation" },
+    { "name": "ai-automation" },
+    { "name": "velcora-ai" }
+  ]
+}
