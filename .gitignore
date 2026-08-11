@@ -1,0 +1,5 @@
+*service-account*.json
+*service-account*.key
+*.env
+sheet-id*.txt
+D:\secrets\
