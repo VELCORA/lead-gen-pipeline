@@ -54,10 +54,6 @@
 | Monthly | $99-$149/mo | Maintenance + monitoring + minor updates |
 | Premium | $1,500-$2,500 | Full pipeline + CRM integration + reporting |
 
-## Source Template
-
-Based on [n8n AI SDR Sales Pipeline](https://n8n.io/workflows/13529) — modified and enhanced by Velcora AI.
-
 ## License
 
 MIT — Free to use, modify, and deploy.
